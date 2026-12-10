@@ -298,7 +298,7 @@ wasm_bool_t bu_compress_texture(
 		(uint32_t)flags_and_quality,
 		low_level_uastc_rdo_or_dct_quality,
 		&comp_size,
-		&pParams->m_stats,
+		nullptr,
 		quality_level,
 		effort_level);
 
