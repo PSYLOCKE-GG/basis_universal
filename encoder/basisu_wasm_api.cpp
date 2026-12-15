@@ -2,6 +2,7 @@
 // Also useable by plain C callers.
 #include "basisu_comp.h"
 #include "basisu_wasm_api.h"
+#include "basisu_wasm_alloc_guard.h"
 
 using namespace basisu;
 
@@ -79,8 +80,7 @@ struct comp_params
 	image_stats m_stats;
 };
 
-BU_WASM_EXPORT("bu_new_comp_params")
-uint64_t bu_new_comp_params()
+static uint64_t bu_new_comp_params_impl()
 {
 	comp_params* p = new comp_params;
 	return wasm_offset(p);
@@ -147,8 +147,7 @@ wasm_bool_t bu_comp_params_clear(uint64_t params_ofs)
 }
 
 // Caller wants to give us a LDR/SDR 32bpp RGBA mipmap level (4 bytes per pixel)
-BU_WASM_EXPORT("bu_comp_params_set_image_rgba32")
-wasm_bool_t bu_comp_params_set_image_rgba32(
+static wasm_bool_t bu_comp_params_set_image_rgba32_impl(
 	uint64_t params_ofs,
 	uint32_t image_index,
 	uint64_t img_data_ofs,
@@ -205,8 +204,7 @@ wasm_bool_t bu_comp_params_set_image_rgba32(
 }
 
 // Caller wants to give us a float RGBA mipmap level (4*4=16 bytes per pixel)
-BU_WASM_EXPORT("bu_comp_params_set_image_float_rgba")
-wasm_bool_t bu_comp_params_set_image_float_rgba(
+static wasm_bool_t bu_comp_params_set_image_float_rgba_impl(
 	uint64_t params_ofs,
 	uint32_t image_index,
 	uint64_t img_data_ofs,
@@ -262,8 +260,7 @@ wasm_bool_t bu_comp_params_set_image_float_rgba(
 	return true;
 }
 
-BU_WASM_EXPORT("bu_compress_texture")
-wasm_bool_t bu_compress_texture(
+static wasm_bool_t bu_compress_texture_impl(
 	uint64_t params_ofs,
 	uint32_t desired_basis_tex_format, // basis_tex_format
 	int quality_level, int effort_level,
@@ -317,3 +314,56 @@ wasm_bool_t bu_compress_texture(
 
 	return true;
 }
+
+BU_WASM_EXPORT("bu_new_comp_params")
+uint64_t bu_new_comp_params()
+{
+	return wasm_guard_alloc<uint64_t>(0, [&] { return bu_new_comp_params_impl(); });
+}
+
+BU_WASM_EXPORT("bu_comp_params_set_image_rgba32")
+wasm_bool_t bu_comp_params_set_image_rgba32(
+	uint64_t params_ofs,
+	uint32_t image_index,
+	uint64_t img_data_ofs,
+	uint32_t width, uint32_t height,
+	uint32_t pitch_in_bytes)
+{
+	return wasm_guard_alloc<wasm_bool_t>(0, [&] { return bu_comp_params_set_image_rgba32_impl(params_ofs, image_index, img_data_ofs, width, height, pitch_in_bytes); });
+}
+
+BU_WASM_EXPORT("bu_comp_params_set_image_float_rgba")
+wasm_bool_t bu_comp_params_set_image_float_rgba(
+	uint64_t params_ofs,
+	uint32_t image_index,
+	uint64_t img_data_ofs,
+	uint32_t width, uint32_t height,
+	uint32_t pitch_in_bytes)
+{
+	return wasm_guard_alloc<wasm_bool_t>(0, [&] { return bu_comp_params_set_image_float_rgba_impl(params_ofs, image_index, img_data_ofs, width, height, pitch_in_bytes); });
+}
+
+BU_WASM_EXPORT("bu_compress_texture")
+wasm_bool_t bu_compress_texture(
+	uint64_t params_ofs,
+	uint32_t desired_basis_tex_format, // basis_tex_format
+	int quality_level, int effort_level,
+	uint64_t flags_and_quality, float low_level_uastc_rdo_or_dct_quality)
+{
+	return wasm_guard_alloc<wasm_bool_t>(0, [&] { return bu_compress_texture_impl(params_ofs, desired_basis_tex_format, quality_level, effort_level, flags_and_quality, low_level_uastc_rdo_or_dct_quality); });
+}
+
+BU_WASM_EXPORT("bu_take_alloc_failure")
+wasm_bool_t bu_take_alloc_failure()
+{
+	const bool failed = wasm_alloc_failure();
+	wasm_alloc_failure() = false;
+	return failed;
+}
+
+#ifdef BASISU_ALLOC_FAULT_HOOK
+extern "C" void bu_test_fail_alloc_after(uint64_t allocations)
+{
+	alloc_fault_after(allocations);
+}
+#endif

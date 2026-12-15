@@ -56,3 +56,6 @@ wasm_bool_t bu_compress_texture(
     uint64_t flags_and_quality,
     float low_level_uastc_rdo_or_dct_quality);
 
+// True when the last guarded call on this thread failed to allocate. The call clears it.
+BU_WASM_EXPORT("bu_take_alloc_failure")
+wasm_bool_t bu_take_alloc_failure();

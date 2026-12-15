@@ -5,6 +5,7 @@
 #include <assert.h>
 #include "../transcoder/basisu_transcoder.h"
 #include "basisu_wasm_transcoder_api.h"
+#include "basisu_wasm_alloc_guard.h"
 
 using namespace basisu;
 using namespace basist;
@@ -261,8 +262,7 @@ struct ktx2_handle_t
 	ktx2_transcoder m_transcoder;
 };
 
-BU_WASM_EXPORT("bt_ktx2_open")
-uint64_t bt_ktx2_open(uint64_t data_mem_ofs, uint32_t data_len)
+static uint64_t bt_ktx2_open_impl(uint64_t data_mem_ofs, uint32_t data_len)
 {
 	if (!data_mem_ofs || (data_len < 4))
 		return 0;
@@ -1022,8 +1022,7 @@ wasm_bool_t bt_ktx2_get_level_iframe_flag(uint64_t handle, uint32_t level_index,
 	return level_info.m_iframe_flag;
 }
 
-BU_WASM_EXPORT("bt_ktx2_start_transcoding")
-wasm_bool_t bt_ktx2_start_transcoding(uint64_t handle)
+static wasm_bool_t bt_ktx2_start_transcoding_impl(uint64_t handle)
 {
 	if (!handle)
 	{
@@ -1070,8 +1069,7 @@ void bt_ktx2_destroy_transcode_state(uint64_t handle)
 	delete pState;
 }
 
-BU_WASM_EXPORT("bt_ktx2_transcode_image_level")
-wasm_bool_t bt_ktx2_transcode_image_level(
+static wasm_bool_t bt_ktx2_transcode_image_level_impl(
 	uint64_t ktx2_handle,
 	uint32_t level_index, uint32_t layer_index, uint32_t face_index,
 	uint64_t output_block_mem_ofs, uint32_t output_blocks_buf_size_in_blocks_or_pixels,
@@ -1114,4 +1112,39 @@ wasm_bool_t bt_ktx2_transcode_image_level(
 			tex_fmt,
 			decode_flags, output_row_pitch_in_blocks_or_pixels, output_rows_in_pixels, channel0, channel1,
 			pTranscode_state ? &pTranscode_state->m_state : nullptr);
+}
+
+BU_WASM_EXPORT("bt_ktx2_open")
+uint64_t bt_ktx2_open(uint64_t data_mem_ofs, uint32_t data_len)
+{
+	return wasm_guard_alloc<uint64_t>(0, [&] { return bt_ktx2_open_impl(data_mem_ofs, data_len); });
+}
+
+BU_WASM_EXPORT("bt_ktx2_start_transcoding")
+wasm_bool_t bt_ktx2_start_transcoding(uint64_t handle)
+{
+	return wasm_guard_alloc<wasm_bool_t>(0, [&] { return bt_ktx2_start_transcoding_impl(handle); });
+}
+
+BU_WASM_EXPORT("bt_ktx2_transcode_image_level")
+wasm_bool_t bt_ktx2_transcode_image_level(
+	uint64_t ktx2_handle,
+	uint32_t level_index, uint32_t layer_index, uint32_t face_index,
+	uint64_t output_block_mem_ofs, uint32_t output_blocks_buf_size_in_blocks_or_pixels,
+	uint32_t transcoder_texture_format_u32,
+	uint32_t decode_flags,
+	uint32_t output_row_pitch_in_blocks_or_pixels,
+	uint32_t output_rows_in_pixels,
+	int channel0, int channel1,
+	uint64_t state_handle)
+{
+	return wasm_guard_alloc<wasm_bool_t>(0, [&] { return bt_ktx2_transcode_image_level_impl(ktx2_handle, level_index, layer_index, face_index, output_block_mem_ofs, output_blocks_buf_size_in_blocks_or_pixels, transcoder_texture_format_u32, decode_flags, output_row_pitch_in_blocks_or_pixels, output_rows_in_pixels, channel0, channel1, state_handle); });
+}
+
+BU_WASM_EXPORT("bt_take_alloc_failure")
+wasm_bool_t bt_take_alloc_failure()
+{
+	const bool failed = wasm_alloc_failure();
+	wasm_alloc_failure() = false;
+	return failed;
 }

@@ -47,6 +47,22 @@ namespace basisu
 #endif
 	void container_abort(const char* pMsg, ...);
 
+	// A container allocation failed: throws std::bad_alloc with C++ exceptions, else container_abort().
+#ifdef _MSC_VER
+	__declspec(noreturn)
+#else
+	[[noreturn]]
+#endif
+	void container_alloc_failed(const char* pMsg, ...);
+
+	// True when a container allocation on this thread failed since the flag was last cleared.
+	bool& container_alloc_failure();
+
+#ifdef BASISU_ALLOC_FAULT_HOOK
+	// Test hook: the given count of vector allocations on this thread later, one fails. Zero disarms it.
+	void alloc_fault_after(uint64_t allocations);
+#endif
+
 	namespace helpers
 	{
 		inline bool is_power_of_2(uint32_t x) { return x && ((x & (x - 1U)) == 0U); }
@@ -1859,7 +1875,7 @@ namespace basisu
 		inline void reserve(size_t new_capacity)
 		{
 			if (!try_reserve(new_capacity))
-				container_abort("vector:reserve: try_reserve failed!\n");
+				container_alloc_failed("vector:reserve: try_reserve failed!\n");
 		}
 
 		inline bool try_reserve(size_t new_capacity)
@@ -1917,7 +1933,7 @@ namespace basisu
 		inline void resize(size_t new_size, bool grow_hint = false)
 		{
 			if (!try_resize(new_size, grow_hint))
-				container_abort("vector::resize failed, new size %zu\n", new_size);
+				container_alloc_failed("vector::resize failed, new size %zu\n", new_size);
 		}
 
 		// If size >= capacity/2, reset() sets the container's size to 0 but doesn't free the allocated block (because the container may be similarly loaded in the future).
@@ -1947,7 +1963,7 @@ namespace basisu
 		{
 			T* p = try_enlarge(i);
 			if (!p)
-				container_abort("vector::enlarge failed, amount %zu!\n", i);
+				container_alloc_failed("vector::enlarge failed, amount %zu!\n", i);
 			return p;
 		}
 
@@ -2160,7 +2176,7 @@ namespace basisu
 		inline void insert(size_t index, const T* p, size_t n)
 		{
 			if (!try_insert(index, p, n))
-				container_abort("vector::insert() failed!\n");
+				container_alloc_failed("vector::insert() failed!\n");
 		}
 
 		inline bool try_insert(T* p, const T& obj)
@@ -2191,7 +2207,7 @@ namespace basisu
 		inline void insert(T* p, const T& obj)
 		{
 			if (!try_insert(p, obj))
-				container_abort("vector::insert() failed!\n");
+				container_alloc_failed("vector::insert() failed!\n");
 		}
 				
 		// push_front() isn't going to be very fast - it's only here for usability.
@@ -3081,11 +3097,11 @@ namespace basisu
 			if (!insert_no_grow(result, k, v))
 			{
 				if (!try_grow())
-					container_abort("hash_map::try_grow() failed");
+					container_alloc_failed("hash_map::try_grow() failed");
 
 				// This must succeed.
 				if (!insert_no_grow(result, k, v))
-					container_abort("hash_map::insert() failed");
+					container_alloc_failed("hash_map::insert() failed");
 			}
 
 			return result;
@@ -3111,11 +3127,11 @@ namespace basisu
 			if (!insert_no_grow_move(result, std::move(k), std::move(v)))
 			{
 				if (!try_grow())
-					container_abort("hash_map::try_grow() failed");
+					container_alloc_failed("hash_map::try_grow() failed");
 
 				// This must succeed.
 				if (!insert_no_grow_move(result, std::move(k), std::move(v)))
-					container_abort("hash_map::insert() failed");
+					container_alloc_failed("hash_map::insert() failed");
 			}
 
 			return result;

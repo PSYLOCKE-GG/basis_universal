@@ -3,6 +3,7 @@
 
 #include <ctype.h>
 #include <exception>
+#include <new>
 
 #ifdef _MSC_VER
 #pragma warning (disable:4127) // warning C4127: conditional expression is constant
@@ -36,6 +37,59 @@ namespace basisu
 		fputs(buf, stderr);
 
 		std::terminate();
+	}
+
+#ifdef BASISU_ALLOC_FAULT_HOOK
+	static thread_local uint64_t g_alloc_fault_countdown;
+
+	void alloc_fault_after(uint64_t allocations)
+	{
+		g_alloc_fault_countdown = allocations;
+	}
+
+	static bool alloc_fault()
+	{
+		return g_alloc_fault_countdown && (--g_alloc_fault_countdown == 0);
+	}
+#else
+	static bool alloc_fault()
+	{
+		return false;
+	}
+#endif
+
+	bool& container_alloc_failure()
+	{
+		static thread_local bool s_failed;
+		return s_failed;
+	}
+
+	// An allocation failed. With C++ exceptions the caller can recover from std::bad_alloc.
+#ifdef _MSC_VER
+	__declspec(noreturn)
+#else
+	[[noreturn]]
+#endif
+	void container_alloc_failed(const char* pMsg, ...)
+	{
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
+		BASISU_NOTE_UNUSED(pMsg);
+		throw std::bad_alloc();
+#else
+		va_list args;
+		va_start(args, pMsg);
+
+		char buf[1024] = {};
+
+#ifdef _MSC_VER
+		vsprintf_s(buf, sizeof(buf), pMsg, args);
+#else
+		vsnprintf(buf, sizeof(buf), pMsg, args);
+#endif
+		va_end(args);
+
+		container_abort("%s", buf);
+#endif
 	}
 
 	bool elemental_vector::increase_capacity(size_t min_new_capacity, bool grow_hint, size_t element_size, object_mover pMover, bool nofail_flag)
@@ -107,16 +161,15 @@ namespace basisu
 
 		if (!pMover)
 		{
-			void* new_p = realloc(m_p, desired_size);
+			void* new_p = alloc_fault() ? nullptr : realloc(m_p, desired_size);
 			if (!new_p)
 			{
-				fprintf(stderr, "elemental_vector::increase_capacity: Allocation failed!\n");
-				assert(0);
+				container_alloc_failure() = true;
 
 				if (nofail_flag)
 					return false;
 
-				container_abort("elemental_vector::increase_capacity: realloc() failed allocating %zu bytes", desired_size);
+				container_alloc_failed("elemental_vector::increase_capacity: realloc() failed allocating %zu bytes", desired_size);
 			}
 
 #if BASISU_VECTOR_DETERMINISTIC
@@ -132,16 +185,15 @@ namespace basisu
 		}
 		else
 		{
-			void* new_p = malloc(desired_size);
+			void* new_p = alloc_fault() ? nullptr : malloc(desired_size);
 			if (!new_p)
 			{
-				fprintf(stderr, "elemental_vector::increase_capacity: Allocation failed!\n");
-				assert(0);
+				container_alloc_failure() = true;
 
 				if (nofail_flag)
 					return false;
 
-				container_abort("elemental_vector::increase_capacity: malloc() failed allocating %zu bytes", desired_size);
+				container_alloc_failed("elemental_vector::increase_capacity: malloc() failed allocating %zu bytes", desired_size);
 			}
 
 #if BASISU_VECTOR_DETERMINISTIC

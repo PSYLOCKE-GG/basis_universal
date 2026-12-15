@@ -224,3 +224,6 @@ wasm_bool_t bt_ktx2_transcode_image_level(
 	int channel0, int channel1, // both default to -1
 	uint64_t state_handle); // thread local state: can be 0, or bt_ktx2_create_transcode_state()
 
+// True when the last guarded call on this thread failed to allocate. The call clears it.
+BU_WASM_EXPORT("bt_take_alloc_failure")
+wasm_bool_t bt_take_alloc_failure();
